@@ -54,6 +54,12 @@ class QuestionParser:
             '引发': ['引发', '导致', '引起']
         }
         
+        self.multi_hop_keywords = {
+            'shortest_path': ['几层关系', '多少层关系', '隔了几层', '中间经过', '连接路径', '最短路径'],
+            'chain_effect': ['影响了', '导致了', '引发了', '后续', '连锁反应', '影响哪些', '导致哪些'],
+            'multi_path': ['路径', '经过哪些', '从...到', '到...经过']
+        }
+        
         for rel_type, keywords in self.rel_keywords.items():
             for keyword in keywords:
                 jieba.add_word(keyword)
@@ -159,13 +165,39 @@ class QuestionParser:
         
         return relationships
     
+    def detect_multi_hop(self, question):
+        multi_hop_type = None
+        for hop_type, keywords in self.multi_hop_keywords.items():
+            for keyword in keywords:
+                if keyword in question:
+                    multi_hop_type = hop_type
+                    break
+            if multi_hop_type:
+                break
+        return multi_hop_type
+    
     def determine_intent(self, question, entities, relationships):
         intent = {
             'type': 'unknown',
             'entities': entities,
             'relationships': relationships,
-            'query_type': None
+            'query_type': None,
+            'multi_hop': None
         }
+        
+        multi_hop_type = self.detect_multi_hop(question)
+        if multi_hop_type:
+            intent['multi_hop'] = multi_hop_type
+            
+            if multi_hop_type == 'shortest_path' and len(entities) >= 2:
+                intent['type'] = 'shortest_path'
+                return intent
+            elif multi_hop_type == 'chain_effect' and len(entities) >= 1:
+                intent['type'] = 'chain_effect'
+                return intent
+            elif multi_hop_type == 'multi_path' and len(entities) >= 2:
+                intent['type'] = 'multi_path'
+                return intent
         
         if len(entities) == 0:
             intent['type'] = 'no_entity'

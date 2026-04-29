@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>三国演义知识问答系统</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
 </head>
 <body>
     <div class="container">
@@ -29,7 +30,21 @@
                             <li>关羽是谁的部下？</li>
                             <li>诸葛亮的介绍</li>
                             <li>樊城之战导致了什么？</li>
+                            <li>曹操与刘备之间隔了几层关系？</li>
+                            <li>樊城之战影响了哪些后续战役？</li>
                         </ul>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="graph-modal" id="graphModal" style="display: none;">
+                <div class="graph-modal-content">
+                    <div class="graph-modal-header">
+                        <h3 id="graphModalTitle">关系图谱</h3>
+                        <button class="graph-modal-close" id="graphModalClose">&times;</button>
+                    </div>
+                    <div class="graph-modal-body">
+                        <div id="graphNetwork" class="graph-network"></div>
                     </div>
                 </div>
             </div>

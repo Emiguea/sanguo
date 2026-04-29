@@ -243,6 +243,195 @@ class QueryEngine:
         rel_map = {v: k for k, v in RELATIONSHIP_TYPES.items()}
         return rel_map.get(neo4j_rel, neo4j_rel)
     
+    def query_shortest_path(self, start_name, end_name, min_hops=2, max_hops=4):
+        query = """
+        MATCH (start), (end)
+        WHERE start.name = $start_name AND end.name = $end_name
+        MATCH path = shortestPath((start)-[*%d..%d]-(end))
+        RETURN 
+            path AS path,
+            length(path) AS hop_count,
+            [node IN nodes(path) | {name: node.name, type: labels(node)[0]}] AS nodes,
+            [rel IN relationships(path) | {type: type(rel), start: startNode(rel).name, end: endNode(rel).name}] AS relationships
+        """ % (min_hops, max_hops)
+        
+        result = self.graph_manager.run_cypher(query, start_name=start_name, end_name=end_name)
+        
+        paths = []
+        for record in result:
+            if record['path']:
+                path_info = {
+                    'hop_count': record['hop_count'],
+                    'nodes': record['nodes'],
+                    'relationships': [
+                        {
+                            'type': self._translate_relation(r['type']),
+                            'start': r['start'],
+                            'end': r['end']
+                        } for r in record['relationships']
+                    ],
+                    'path_description': self._format_path_description(record['nodes'], record['relationships'])
+                }
+                paths.append(path_info)
+        
+        return paths
+    
+    def _format_path_description(self, nodes, relationships):
+        if not nodes or not relationships:
+            return ""
+        
+        description = nodes[0]['name']
+        for i, rel in enumerate(relationships):
+            rel_type = self._translate_relation(rel['type'])
+            next_node = nodes[i + 1]['name'] if i + 1 < len(nodes) else ""
+            
+            if rel['start'] == nodes[i]['name']:
+                description += f" --[{rel_type}]--> {next_node}"
+            else:
+                description += f" <--[{rel_type}]-- {next_node}"
+        
+        return description
+    
+    def query_chain_effect(self, entity_name, max_hops=4):
+        query = """
+        MATCH (start {name: $name})
+        MATCH path = (start)-[r:LED_TO|TRIGGERED*1..%d]->(end)
+        WHERE NOT EXISTS((end)-[:LED_TO|TRIGGERED]->())
+        RETURN 
+            path AS path,
+            length(path) AS hop_count,
+            [node IN nodes(path) | {name: node.name, type: labels(node)[0]}] AS nodes,
+            [rel IN relationships(path) | {type: type(rel), start: startNode(rel).name, end: endNode(rel).name}] AS relationships
+        ORDER BY hop_count
+        """ % max_hops
+        
+        result = self.graph_manager.run_cypher(query, name=entity_name)
+        
+        chains = []
+        seen_paths = set()
+        
+        for record in result:
+            if record['path']:
+                path_key = tuple([n['name'] for n in record['nodes']])
+                if path_key not in seen_paths:
+                    seen_paths.add(path_key)
+                    chain_info = {
+                        'hop_count': record['hop_count'],
+                        'nodes': record['nodes'],
+                        'relationships': [
+                            {
+                                'type': self._translate_relation(r['type']),
+                                'start': r['start'],
+                                'end': r['end']
+                            } for r in record['relationships']
+                        ],
+                        'chain_description': self._format_chain_description(record['nodes'], record['relationships'])
+                    }
+                    chains.append(chain_info)
+        
+        return chains
+    
+    def _format_chain_description(self, nodes, relationships):
+        if not nodes:
+            return ""
+        
+        descriptions = []
+        for i, node in enumerate(nodes):
+            if i == 0:
+                descriptions.append(f"起始: {node['name']}")
+            else:
+                rel = relationships[i - 1]
+                rel_type = self._translate_relation(rel['type'])
+                descriptions.append(f"--[{rel_type}]--> {node['name']}")
+        
+        return " → ".join(descriptions)
+    
+    def query_multi_hop_relations(self, entity_name, hop_count=2, entity_type=None):
+        query_parts = []
+        params = {'name': entity_name, 'hop_count': hop_count}
+        
+        if entity_type:
+            query = f"""
+            MATCH (start {{name: $name}})-[*1..{hop_count}]-(end:{entity_type})
+            WHERE start <> end
+            RETURN DISTINCT end.name AS name, labels(end)[0] AS type
+            """
+        else:
+            query = f"""
+            MATCH (start {{name: $name}})-[*1..{hop_count}]-(end)
+            WHERE start <> end
+            RETURN DISTINCT end.name AS name, labels(end)[0] AS type
+            """
+        
+        result = self.graph_manager.run_cypher(query, name=entity_name)
+        
+        relations = []
+        for record in result:
+            relations.append({
+                'name': record['name'],
+                'type': record['type']
+            })
+        
+        return relations
+    
+    def _build_graph_data_from_paths(self, paths):
+        nodes = {}
+        edges = []
+        
+        for path in paths:
+            for node in path['nodes']:
+                if node['name'] not in nodes:
+                    nodes[node['name']] = {
+                        'id': node['name'],
+                        'label': node['name'],
+                        'group': node['type'],
+                        'title': f"{node['name']} ({node['type']})"
+                    }
+            
+            for rel in path['relationships']:
+                edge_id = f"{rel['start']}_{rel['end']}_{rel['type']}"
+                edges.append({
+                    'id': edge_id,
+                    'from': rel['start'],
+                    'to': rel['end'],
+                    'label': rel['type'],
+                    'title': f"{rel['start']} --[{rel['type']}]--> {rel['end']}"
+                })
+        
+        return {
+            'nodes': list(nodes.values()),
+            'edges': edges
+        }
+    
+    def _build_graph_data_from_chains(self, chains):
+        nodes = {}
+        edges = []
+        
+        for chain in chains:
+            for node in chain['nodes']:
+                if node['name'] not in nodes:
+                    nodes[node['name']] = {
+                        'id': node['name'],
+                        'label': node['name'],
+                        'group': node['type'],
+                        'title': f"{node['name']} ({node['type']})"
+                    }
+            
+            for rel in chain['relationships']:
+                edge_id = f"{rel['start']}_{rel['end']}_{rel['type']}"
+                edges.append({
+                    'id': edge_id,
+                    'from': rel['start'],
+                    'to': rel['end'],
+                    'label': rel['type'],
+                    'title': f"{rel['start']} --[{rel['type']}]--> {rel['end']}"
+                })
+        
+        return {
+            'nodes': list(nodes.values()),
+            'edges': edges
+        }
+    
     def process_question(self, question):
         parsed = self.question_parser.parse(question)
         intent = parsed['intent']
@@ -259,7 +448,48 @@ class QueryEngine:
             response['answer'] = "抱歉，我没有理解您的问题中提到的人物、战役、地点或事件。请您重新提问。"
             return response
         
-        if intent['type'] == 'person_info':
+        if intent['type'] == 'shortest_path':
+            if len(entities) >= 2:
+                entity1 = entities[0]
+                entity2 = entities[1]
+                paths = self.query_shortest_path(entity1['word'], entity2['word'], min_hops=1, max_hops=4)
+                
+                if paths:
+                    path = paths[0]
+                    answer = f"{entity1['word']} 和 {entity2['word']} 之间隔了 {path['hop_count']} 层关系。\n"
+                    answer += f"路径：{path['path_description']}\n"
+                    
+                    response['answer'] = answer
+                    response['data'] = {
+                        'type': 'shortest_path',
+                        'paths': paths,
+                        'graph_data': self._build_graph_data_from_paths(paths)
+                    }
+                    response['success'] = True
+                else:
+                    response['answer'] = f"抱歉，我没有找到 {entity1['word']} 和 {entity2['word']} 之间的连接路径。"
+        
+        elif intent['type'] == 'chain_effect':
+            if len(entities) >= 1:
+                entity = entities[0]
+                chains = self.query_chain_effect(entity['word'], max_hops=4)
+                
+                if chains:
+                    answer = f"{entity['word']} 影响了以下后续事件/战役：\n"
+                    for i, chain in enumerate(chains, 1):
+                        answer += f"{i}. {chain['chain_description']}（共{chain['hop_count']}层关系）\n"
+                    
+                    response['answer'] = answer
+                    response['data'] = {
+                        'type': 'chain_effect',
+                        'chains': chains,
+                        'graph_data': self._build_graph_data_from_chains(chains)
+                    }
+                    response['success'] = True
+                else:
+                    response['answer'] = f"抱歉，我没有找到 {entity['word']} 影响的后续事件或战役。"
+        
+        elif intent['type'] == 'person_info':
             person = entities[0]
             infos = self.query_person_info(person['word'])
             if infos:
