@@ -20,6 +20,7 @@ class QueryEngine:
         """
         result = self.graph_manager.run_cypher(query, name=person_name)
         
+        persons = []
         for record in result:
             info = {
                 'name': record['name'],
@@ -29,8 +30,9 @@ class QueryEngine:
                 'birth_year': record['birth_year'],
                 'death_year': record['death_year']
             }
-            return info
-        return None
+            persons.append(info)
+        
+        return persons if persons else None
     
     def query_battle_info(self, battle_name):
         query = """
@@ -40,6 +42,7 @@ class QueryEngine:
         """
         result = self.graph_manager.run_cypher(query, name=battle_name)
         
+        battles = []
         for record in result:
             info = {
                 'name': record['name'],
@@ -48,8 +51,9 @@ class QueryEngine:
                 'result': record['result'],
                 'location': record['location']
             }
-            return info
-        return None
+            battles.append(info)
+        
+        return battles if battles else None
     
     def query_person_relations(self, person_name, rel_type=None):
         if rel_type:
@@ -207,13 +211,15 @@ class QueryEngine:
         """
         result = self.graph_manager.run_cypher(query, name=place_name)
         
+        places = []
         for record in result:
             info = {
                 'name': record['name'],
                 'description': record['description']
             }
-            return info
-        return None
+            places.append(info)
+        
+        return places if places else None
     
     def query_event_info(self, event_name):
         query = """
@@ -222,14 +228,16 @@ class QueryEngine:
         """
         result = self.graph_manager.run_cypher(query, name=event_name)
         
+        events = []
         for record in result:
             info = {
                 'name': record['name'],
                 'year': record['year'],
                 'description': record['description']
             }
-            return info
-        return None
+            events.append(info)
+        
+        return events if events else None
     
     def _translate_relation(self, neo4j_rel):
         rel_map = {v: k for k, v in RELATIONSHIP_TYPES.items()}
@@ -253,41 +261,75 @@ class QueryEngine:
         
         if intent['type'] == 'person_info':
             person = entities[0]
-            info = self.query_person_info(person['word'])
-            if info:
-                answer = f"{info['name']}"
-                if info['alias']:
-                    answer += f"（{info['alias']}）"
-                if info['title']:
-                    answer += f"，{info['title']}"
-                if info['description']:
-                    answer += f"。{info['description']}"
-                if info['birth_year'] or info['death_year']:
-                    birth = info['birth_year'] if info['birth_year'] else '不详'
-                    death = info['death_year'] if info['death_year'] else '不详'
-                    answer += f"。生于{birth}年，卒于{death}年。"
-                response['answer'] = answer
-                response['data'] = info
-                response['success'] = True
+            infos = self.query_person_info(person['word'])
+            if infos:
+                if len(infos) == 1:
+                    info = infos[0]
+                    answer = f"{info['name']}"
+                    if info['alias']:
+                        answer += f"（{info['alias']}）"
+                    if info['title']:
+                        answer += f"，{info['title']}"
+                    if info['description']:
+                        answer += f"。{info['description']}"
+                    if info['birth_year'] or info['death_year']:
+                        birth = info['birth_year'] if info['birth_year'] else '不详'
+                        death = info['death_year'] if info['death_year'] else '不详'
+                        answer += f"。生于{birth}年，卒于{death}年。"
+                    response['answer'] = answer
+                    response['data'] = info
+                    response['success'] = True
+                else:
+                    answer = f"找到 {len(infos)} 个名为「{person['word']}」的人物：\n"
+                    for i, info in enumerate(infos, 1):
+                        person_info = f"{i}. {info['name']}"
+                        if info['alias']:
+                            person_info += f"（{info['alias']}）"
+                        if info['title']:
+                            person_info += f"，{info['title']}"
+                        if info['birth_year'] or info['death_year']:
+                            birth = info['birth_year'] if info['birth_year'] else '不详'
+                            death = info['death_year'] if info['death_year'] else '不详'
+                            person_info += f"（生于{birth}年，卒于{death}年）"
+                        answer += person_info + "\n"
+                    response['answer'] = answer.strip()
+                    response['data'] = infos
+                    response['success'] = True
             else:
                 response['answer'] = f"抱歉，我没有找到关于{person['word']}的信息。"
         
         elif intent['type'] == 'battle_info':
             battle = entities[0]
-            info = self.query_battle_info(battle['word'])
-            if info:
-                answer = f"{info['name']}"
-                if info['year']:
-                    answer += f"发生于{info['year']}年"
-                if info['location']:
-                    answer += f"，地点在{info['location']}"
-                if info['description']:
-                    answer += f"。{info['description']}"
-                if info['result']:
-                    answer += f"。结果：{info['result']}"
-                response['answer'] = answer
-                response['data'] = info
-                response['success'] = True
+            infos = self.query_battle_info(battle['word'])
+            if infos:
+                if len(infos) == 1:
+                    info = infos[0]
+                    answer = f"{info['name']}"
+                    if info['year']:
+                        answer += f"发生于{info['year']}年"
+                    if info['location']:
+                        answer += f"，地点在{info['location']}"
+                    if info['description']:
+                        answer += f"。{info['description']}"
+                    if info['result']:
+                        answer += f"。结果：{info['result']}"
+                    response['answer'] = answer
+                    response['data'] = info
+                    response['success'] = True
+                else:
+                    answer = f"找到 {len(infos)} 个名为「{battle['word']}」的战役：\n"
+                    for i, info in enumerate(infos, 1):
+                        battle_info = f"{i}. {info['name']}"
+                        if info['year']:
+                            battle_info += f"（{info['year']}年）"
+                        if info['location']:
+                            battle_info += f"，地点：{info['location']}"
+                        if info['result']:
+                            battle_info += f"，结果：{info['result']}"
+                        answer += battle_info + "\n"
+                    response['answer'] = answer.strip()
+                    response['data'] = infos
+                    response['success'] = True
             else:
                 response['answer'] = f"抱歉，我没有找到关于{battle['word']}的信息。"
         
@@ -401,29 +443,55 @@ class QueryEngine:
         
         elif intent['type'] == 'place_info':
             place = entities[0]
-            info = self.query_place_info(place['word'])
-            if info:
-                answer = f"{info['name']}"
-                if info['description']:
-                    answer += f"：{info['description']}"
-                response['answer'] = answer
-                response['data'] = info
-                response['success'] = True
+            infos = self.query_place_info(place['word'])
+            if infos:
+                if len(infos) == 1:
+                    info = infos[0]
+                    answer = f"{info['name']}"
+                    if info['description']:
+                        answer += f"：{info['description']}"
+                    response['answer'] = answer
+                    response['data'] = info
+                    response['success'] = True
+                else:
+                    answer = f"找到 {len(infos)} 个名为「{place['word']}」的地点：\n"
+                    for i, info in enumerate(infos, 1):
+                        place_info = f"{i}. {info['name']}"
+                        if info['description']:
+                            place_info += f"：{info['description']}"
+                        answer += place_info + "\n"
+                    response['answer'] = answer.strip()
+                    response['data'] = infos
+                    response['success'] = True
             else:
                 response['answer'] = f"抱歉，我没有找到关于{place['word']}的信息。"
         
         elif intent['type'] == 'event_info':
             event = entities[0]
-            info = self.query_event_info(event['word'])
-            if info:
-                answer = f"{info['name']}"
-                if info['year']:
-                    answer += f"发生于{info['year']}年"
-                if info['description']:
-                    answer += f"。{info['description']}"
-                response['answer'] = answer
-                response['data'] = info
-                response['success'] = True
+            infos = self.query_event_info(event['word'])
+            if infos:
+                if len(infos) == 1:
+                    info = infos[0]
+                    answer = f"{info['name']}"
+                    if info['year']:
+                        answer += f"发生于{info['year']}年"
+                    if info['description']:
+                        answer += f"。{info['description']}"
+                    response['answer'] = answer
+                    response['data'] = info
+                    response['success'] = True
+                else:
+                    answer = f"找到 {len(infos)} 个名为「{event['word']}」的事件：\n"
+                    for i, info in enumerate(infos, 1):
+                        event_info = f"{i}. {info['name']}"
+                        if info['year']:
+                            event_info += f"（{info['year']}年）"
+                        if info['description']:
+                            event_info += f"：{info['description']}"
+                        answer += event_info + "\n"
+                    response['answer'] = answer.strip()
+                    response['data'] = infos
+                    response['success'] = True
             else:
                 response['answer'] = f"抱歉，我没有找到关于{event['word']}的信息。"
         
