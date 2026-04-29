@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三国演义知识问答系统</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <h1>三国演义知识问答系统</h1>
+            <p class="subtitle">基于知识图谱的智能问答</p>
+        </header>
+        
+        <main class="main-content">
+            <div class="chat-container" id="chatContainer">
+                <div class="welcome-message">
+                    <div class="bot-avatar">
+                        <span>📚</span>
+                    </div>
+                    <div class="message-content">
+                        <p class="message-text">您好！我是《三国演义》知识问答助手。</p>
+                        <p class="message-text">您可以向我询问关于三国人物、战役、事件等问题，例如：</p>
+                        <ul class="example-questions">
+                            <li>刘备和关羽是什么关系？</li>
+                            <li>谁参与了赤壁之战？</li>
+                            <li>官渡之战的胜利方是谁？</li>
+                            <li>关羽是谁的部下？</li>
+                            <li>诸葛亮的介绍</li>
+                            <li>樊城之战导致了什么？</li>
+                            <li>曹操与刘备之间隔了几层关系？</li>
+                            <li>樊城之战影响了哪些后续战役？</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="graph-modal" id="graphModal" style="display: none;">
+                <div class="graph-modal-content">
+                    <div class="graph-modal-header">
+                        <h3 id="graphModalTitle">关系图谱</h3>
+                        <button class="graph-modal-close" id="graphModalClose">&times;</button>
+                    </div>
+                    <div class="graph-modal-body">
+                        <div id="graphNetwork" class="graph-network"></div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="input-container">
+                <textarea 
+                    id="questionInput" 
+                    placeholder="请输入您的问题..."
+                    rows="1"
+                ></textarea>
+                <button id="sendButton" class="send-button">
+                    <span>发送</span>
+                </button>
+            </div>
+        </main>
+        
+        <footer class="footer">
+            <p>基于 Python + Neo4j + Flask + jieba 构建</p>
+        </footer>
+    </div>
+    
+    <div id="loadingIndicator" class="loading-indicator" style="display: none;">
+        <div class="loading-spinner"></div>
+        <p>正在思考中...</p>
+    </div>
+    
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
