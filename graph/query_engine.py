@@ -3,13 +3,51 @@ import os
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from graph.graph_manager import GraphManager
-from graph.data_model import RELATIONSHIP_TYPES
+from graph.data_model import RELATIONSHIP_TYPES, ENTITY_TYPES
 from nlp.question_parser import QuestionParser
 
 class QueryEngine:
+    VALID_RELATIONSHIP_TYPES = set(RELATIONSHIP_TYPES.values())
+    VALID_ENTITY_TYPES = set(ENTITY_TYPES.values())
+    MAX_HOPS = 10
+    MIN_HOPS = 1
+    
     def __init__(self):
         self.graph_manager = GraphManager()
         self.question_parser = QuestionParser()
+    
+    def _validate_relationship_type(self, rel_type):
+        if not rel_type:
+            return None
+        neo4j_rel = RELATIONSHIP_TYPES.get(rel_type, rel_type.replace(" ", "_").upper())
+        if neo4j_rel not in self.VALID_RELATIONSHIP_TYPES:
+            raise ValueError(f"Invalid relationship type: {rel_type}")
+        return neo4j_rel
+    
+    def _validate_entity_type(self, entity_type):
+        if not entity_type:
+            return None
+        if entity_type not in self.VALID_ENTITY_TYPES:
+            raise ValueError(f"Invalid entity type: {entity_type}")
+        return entity_type
+    
+    def _validate_hop_count(self, hop_count, default=2):
+        if hop_count is None:
+            return default
+        try:
+            hop = int(hop_count)
+            if hop < self.MIN_HOPS or hop > self.MAX_HOPS:
+                raise ValueError(f"Hop count must be between {self.MIN_HOPS} and {self.MAX_HOPS}")
+            return hop
+        except (TypeError, ValueError):
+            raise ValueError(f"Invalid hop count: {hop_count}")
+    
+    def _validate_hop_range(self, min_hops, max_hops):
+        min_h = self._validate_hop_count(min_hops, default=self.MIN_HOPS)
+        max_h = self._validate_hop_count(max_hops, default=4)
+        if min_h > max_h:
+            raise ValueError(f"min_hops ({min_h}) cannot be greater than max_hops ({max_h})")
+        return min_h, max_h
     
     def query_person_info(self, person_name):
         query = """
@@ -57,7 +95,11 @@ class QueryEngine:
     
     def query_person_relations(self, person_name, rel_type=None):
         if rel_type:
-            neo4j_rel = RELATIONSHIP_TYPES.get(rel_type, rel_type.replace(" ", "_").upper())
+            try:
+                neo4j_rel = self._validate_relationship_type(rel_type)
+            except ValueError:
+                return []
+            
             query = f"""
             MATCH (p1:Person {{name: $name}})-[r:{neo4j_rel}]-(p2:Person)
             RETURN p2.name AS name, type(r) AS relation
@@ -112,7 +154,11 @@ class QueryEngine:
     
     def query_battle_participants(self, battle_name, role=None):
         if role:
-            neo4j_role = RELATIONSHIP_TYPES.get(role, role.replace(" ", "_").upper())
+            try:
+                neo4j_role = self._validate_relationship_type(role)
+            except ValueError:
+                return []
+            
             query = f"""
             MATCH (p:Person)-[r:{neo4j_role}]->(b:Battle {{name: $name}})
             RETURN p.name AS name, type(r) AS role
@@ -244,6 +290,11 @@ class QueryEngine:
         return rel_map.get(neo4j_rel, neo4j_rel)
     
     def query_shortest_path(self, start_name, end_name, min_hops=2, max_hops=4):
+        try:
+            min_h, max_h = self._validate_hop_range(min_hops, max_hops)
+        except ValueError:
+            return []
+        
         query = """
         MATCH (start), (end)
         WHERE start.name = $start_name AND end.name = $end_name
@@ -253,7 +304,7 @@ class QueryEngine:
             length(path) AS hop_count,
             [node IN nodes(path) | {name: node.name, type: labels(node)[0]}] AS nodes,
             [rel IN relationships(path) | {type: type(rel), start: startNode(rel).name, end: endNode(rel).name}] AS relationships
-        """ % (min_hops, max_hops)
+        """ % (min_h, max_h)
         
         result = self.graph_manager.run_cypher(query, start_name=start_name, end_name=end_name)
         
@@ -293,6 +344,11 @@ class QueryEngine:
         return description
     
     def query_chain_effect(self, entity_name, max_hops=4):
+        try:
+            max_h = self._validate_hop_count(max_hops, default=4)
+        except ValueError:
+            return []
+        
         query = """
         MATCH (start {name: $name})
         MATCH path = (start)-[r:LED_TO|TRIGGERED*1..%d]->(end)
@@ -303,7 +359,7 @@ class QueryEngine:
             [node IN nodes(path) | {name: node.name, type: labels(node)[0]}] AS nodes,
             [rel IN relationships(path) | {type: type(rel), start: startNode(rel).name, end: endNode(rel).name}] AS relationships
         ORDER BY hop_count
-        """ % max_hops
+        """ % max_h
         
         result = self.graph_manager.run_cypher(query, name=entity_name)
         
@@ -347,18 +403,25 @@ class QueryEngine:
         return " → ".join(descriptions)
     
     def query_multi_hop_relations(self, entity_name, hop_count=2, entity_type=None):
-        query_parts = []
-        params = {'name': entity_name, 'hop_count': hop_count}
+        try:
+            hop = self._validate_hop_count(hop_count, default=2)
+        except ValueError:
+            return []
         
         if entity_type:
+            try:
+                validated_type = self._validate_entity_type(entity_type)
+            except ValueError:
+                return []
+            
             query = f"""
-            MATCH (start {{name: $name}})-[*1..{hop_count}]-(end:{entity_type})
+            MATCH (start {{name: $name}})-[*1..{hop}]-(end:{validated_type})
             WHERE start <> end
             RETURN DISTINCT end.name AS name, labels(end)[0] AS type
             """
         else:
             query = f"""
-            MATCH (start {{name: $name}})-[*1..{hop_count}]-(end)
+            MATCH (start {{name: $name}})-[*1..{hop}]-(end)
             WHERE start <> end
             RETURN DISTINCT end.name AS name, labels(end)[0] AS type
             """
